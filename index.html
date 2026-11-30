@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tonka Project</title>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;700&display=swap" rel="stylesheet">
+<style>
+:root{--sea:#0a2540;--sky:#8fd3ff;--ink:#0d1b2a;--mute:#5b6b7c;--line:#dbe3ea}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.55 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#f4f7fa}
+header{background:var(--sea);color:#fff;padding:clamp(32px,6vw,72px) max(5vw,16px)}
+h1{margin:0;font-size:clamp(32px,5vw,48px);font-weight:300;line-height:1.05}
+header p{margin:10px 0 0;color:var(--sky)}
+main{max-width:900px;margin:0 auto;padding:32px max(5vw,16px)}
+a.card{display:block;background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px 22px;text-decoration:none;color:inherit;margin-bottom:14px}
+a.card:hover,a.card:focus-visible{border-color:var(--sea);outline:none}
+.card h2{margin:0 0 4px;font-size:21px}
+.card p{margin:0;color:var(--mute)}
+footer{color:var(--mute);font-size:13px;text-align:center;padding:24px}
+</style>
+</head>
+<body>
+<header><h1>Tonka Project</h1><p>I progetti di Andrea Ibba Rusconi</p></header>
+<main>
+ <a class="card" href="mappa-odl/">
+  <h2>Mappa ODL Sardegna</h2>
+  <p>Carica l'estrazione Excel degli ordini di manutenzione e vedi sulla mappa della Sardegna i pin colorati per scadenza, con l'elenco degli interventi per ogni località.</p>
+ </a>
+</main>
+<footer>I dati caricati nei tool restano nel browser di chi li usa: nessun dato viene salvato su questo sito.</footer>
+</body>
+</html>
