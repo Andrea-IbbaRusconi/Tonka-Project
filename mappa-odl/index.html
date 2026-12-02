@@ -724,6 +724,7 @@ input,select,textarea{font:inherit;font-size:16px;padding:8px 10px;border:1px so
 .back{margin:4px 0 10px}
 .dh h2{margin:0;font-size:20px;line-height:1.15}
 .dh p{margin:4px 0 8px;color:var(--mute);font-size:13px}
+.imm{font-size:12px;font-weight:600;color:var(--mute)}
 .prec{font-size:12px;padding:2px 8px;border-radius:20px;background:#eef3f7;color:var(--mute);display:inline-block}
 .prec.weak{background:#fff4e0;color:#9a5b00}
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
@@ -765,6 +766,9 @@ dialog h2{margin:0 0 12px;font-size:20px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
 .grid label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:3px}
 .grid label.wide{grid-column:1/-1}
+.more{grid-column:1/-1;border-top:1px solid var(--line);padding-top:8px}
+.more summary{cursor:pointer;font-weight:600;color:var(--sea);padding:6px 0}
+.more .grid{margin-top:8px}
 .dfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
 .note{font-size:13px;color:var(--mute);margin:8px 0 0}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;z-index:2000;display:none;max-width:90vw}
@@ -911,7 +915,8 @@ function clearAll(){S.rows=[];S.coords={};S.cols=DEFAULT_COLS.slice();sel=null;f
 
 /* colonne chiave, riconosciute anche se i titoli cambiano un po' */
 function col(kind){
- const tests={addr:h=>h.includes('indirizz'),loc:h=>h.startsWith('localit')||h==='comune'||h==='citta',due:h=>h.includes('scadenz')||h==='sla',prov:h=>h.startsWith('provinc'),reg:h=>h.startsWith('region'),odl:h=>h==='odl'||h.includes('ordine'),act:h=>h.startsWith('attivit'),serv:h=>h.startsWith('serviz'),forn:h=>h.includes('fornitor'),cli:h=>h.startsWith('client')};
+ const tests={addr:h=>h.includes('indirizz'),loc:h=>h.startsWith('localit')||h==='comune'||h==='citta',due:h=>h.includes('scadenz')||h==='sla',prov:h=>h.startsWith('provinc'),reg:h=>h.startsWith('region'),odl:h=>h==='odl'||h.includes('ordine'),act:h=>h.startsWith('attivit'),serv:h=>h.startsWith('serviz'),forn:h=>h.includes('fornitor'),cli:h=>h.startsWith('client'),imm:h=>h==='immobile'||h==='codiceimmobile'||h==='idimmobile'};
+ if(kind==='forn'){const n=S.cols.find(c=>norm(c)==='nomefornitore');if(n)return n}
  return S.cols.find(c=>tests[kind](norm(c)))||null;
 }
 const isDateCol=c=>c===col('due')||/data|date/i.test(c);
@@ -937,7 +942,8 @@ const LABEL={over:'Scaduti',red:'Urgenti',ora:'In arrivo',ok:'Nei tempi',none:'S
 function dueText(n){if(n==null)return'senza data';if(n<0)return`scaduto da ${-n} gg`;if(n===0)return'scade oggi';if(n===1)return'scade domani';return`tra ${n} gg`}
 
 /* chiave località = indirizzo + località */
-const locKey=r=>norm(r[col('addr')])+'|'+norm(r[col('loc')]);
+const addrKey=r=>norm(r[col('addr')])+'|'+norm(r[col('loc')]);
+const locKey=r=>{const ci=col('imm');return ci&&r[ci]?'imm:'+norm(r[ci]):addrKey(r)};
 
 function filtered(){
  const t=norm(F.txt),cs=col('serv'),cc=col('cli');
@@ -964,17 +970,20 @@ function candidates(r){
  const clean=parts.map(p=>{const m=p.match(/^(.*?)\s*\(([A-Z]{2})\)\s*$/i);if(m){comune=m[1];return m[1]}return p})
   .map(p=>p.replace(/^(loc\.?|localit[aà]'?|loc\s)\s*/i,'').replace(/^s\.\s*/i,'San ').trim()).filter(Boolean);
  const out=[];
+ if(clean.length>1)out.push([clean.slice(0,-1).join(' ')+', '+clean[clean.length-1],'indirizzo']);
  if(clean.length)out.push([clean.join(', ')+', Sardegna','indirizzo']);
  if(clean.length>1)out.push([clean.slice(-2).join(', ')+', Sardegna','indirizzo']);
  if(comune)out.push([comune+', Sardegna','comune']);
  if(loc&&norm(loc)!==norm(comune))out.push([loc+', Sardegna','comune']);
  const seen=new Set();
- return {q:out.filter(([q])=>!seen.has(norm(q))&&seen.add(norm(q))),prov,cent:CENTRI_N[norm(comune)]||CENTRI_N[norm(loc)]||null};
+ return {q:out.filter(([q])=>!seen.has(norm(q))&&seen.add(norm(q))),prov,comune:comune||loc,cent:CENTRI_N[norm(comune)]||CENTRI_N[norm(loc)]||null};
 }
-async function photon(q){
- const u='https://photon.komoot.io/api/?limit=1&bbox=8.0,38.8,9.9,41.35&q='+encodeURIComponent(q);
+/* accetto un risultato solo se cade nel comune atteso: "Via X, Sassari" non deve finire in un altro comune della provincia */
+const sameCom=(names,com)=>!com||names.some(n=>n&&(norm(n)===norm(com)||norm(n).replace(/^comunedi/,'')===norm(com)));
+async function photon(q,com){
+ const u='https://photon.komoot.io/api/?limit=5&bbox=8.0,38.8,9.9,41.35&q='+encodeURIComponent(q);
  const res=await fetch(u);if(!res.ok)throw new Error('http '+res.status);
- const j=await res.json(),f=j.features&&j.features[0];return f?[f.geometry.coordinates[1],f.geometry.coordinates[0]]:null;
+ const j=await res.json(),f=(j.features||[]).find(f=>sameCom([f.properties.city,f.properties.town,f.properties.village,f.properties.name],com));return f?[f.geometry.coordinates[1],f.geometry.coordinates[0]]:null;
 }
 async function searchList(q){
  const nb='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=it&viewbox=8.0,41.35,9.9,38.8&bounded=1&addressdetails=0&accept-language=it&q='+encodeURIComponent(q);
@@ -984,12 +993,12 @@ async function searchList(q){
 }
 function parseCoords(t){const m=String(t).trim().match(/^(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)$/);if(!m)return null;const a=+m[1],b=+m[2];return a>=38&&a<=42&&b>=7.5&&b<=10.5?{lat:a,lon:b}:(b>=38&&b<=42&&a>=7.5&&a<=10.5?{lat:b,lon:a}:null)}
 function setCoord(k,lat,lon,prec){S.coords[k]={lat,lon,prec};save();render()}
-async function geocode(q){try{return await nominatim(q)}catch(e){return await photon(q)}}
-async function nominatim(q){
- const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=it&viewbox=8.0,41.35,9.9,38.8&bounded=1&accept-language=it&q='+encodeURIComponent(q);
+async function geocode(q,com){try{return await nominatim(q,com)}catch(e){return await photon(q,com)}}
+async function nominatim(q,com){
+ const u='https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&addressdetails=1&countrycodes=it&viewbox=8.0,41.35,9.9,38.8&bounded=1&accept-language=it&q='+encodeURIComponent(q);
  const res=await fetch(u,{headers:{'Accept':'application/json'}});
  if(!res.ok)throw new Error('http '+res.status);
- const j=await res.json();return j[0]?[+j[0].lat,+j[0].lon]:null;
+ const j=await res.json(),x=j.find(x=>{const a=x.address||{};return sameCom([a.city,a.town,a.village,a.municipality,a.hamlet,a.suburb&&null,x.name],com)});return x?[+x.lat,+x.lon]:null;
 }
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function enqueueMissing(){
@@ -1002,9 +1011,9 @@ async function runQueue(){
  while(queue.length){
   const total=done+queue.length;p.style.display='block';p.textContent=`Cerco le coordinate… ${done+1} di ${total}`;
   const r=queue.shift(),k=locKey(r);if(S.coords[k]&&!S.coords[k].tmp){done++;continue}
-  const {q,prov,cent}=candidates(r);let hit=null;
+  const {q,prov,cent,comune:com}=candidates(r);let hit=null;
   if(!offline)for(const [qq,prec] of q){
-   try{const c=await geocode(qq);await sleep(1100);if(c){hit={lat:c[0],lon:c[1],prec};break}}
+   try{const c=await geocode(qq,com);await sleep(1100);if(c){hit={lat:c[0],lon:c[1],prec};break}}
    catch(e){offline=true;break}
   }
   if(hit){S.coords[k]=hit}
@@ -1410,6 +1419,12 @@ const COMUNI={"type":"FeatureCollection", "features": [
 {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.6506,39.1436],[8.6382,39.1334],[8.6168,39.1282],[8.5989,39.0964],[8.6135,39.0865],[8.6358,39.0854],[8.6551,39.0966],[8.6781,39.0935],[8.7024,39.1258],[8.6932,39.1291],[8.6717,39.1429],[8.6506,39.1436]]]},"properties":{"name":"Villaperuccio","prov_acr":"CI"}},
 {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.7835,38.8982],[8.806,38.8997],[8.8388,38.8804],[8.8358,38.9143],[8.8212,38.9488],[8.8273,38.9552],[8.8146,39.005],[8.8156,39.018],[8.8319,39.0474],[8.8041,39.0503],[8.7813,39.0466],[8.74,39.0496],[8.7349,39.0431],[8.6953,39.029],[8.6814,39.0419],[8.6599,39.0395],[8.656,39.0273],[8.6602,38.999],[8.6395,38.9953],[8.6243,38.968],[8.6126,38.9579],[8.6223,38.9414],[8.6207,38.9205],[8.607,38.9041],[8.6104,38.8911],[8.6708,38.8985],[8.6816,38.9093],[8.7156,38.9243],[8.7203,38.9365],[8.7612,38.9172],[8.7748,38.9154],[8.7744,38.9359],[8.7968,38.9348],[8.7969,38.9198],[8.7835,38.8982]]]},"properties":{"name":"Teulada","prov_acr":"CI"}}
 ]};
+/* anagrafica fissa degli immobili: posizioni verificate, usate senza cercare nulla */
+const ANAG=[];
+const ANAG_IMM={},ANAG_KEY={};
+for(const a of ANAG){if(a.imm)ANAG_IMM[norm(a.imm)]=a;ANAG_KEY[norm(a.addr)+'|'+norm(a.loc)]=a;ANAG_KEY[norm(a.addr)]=ANAG_KEY[norm(a.addr)]||a}
+function anagFor(r){const ci=col('imm');return (ci&&r[ci]&&ANAG_IMM[norm(r[ci])])||ANAG_KEY[addrKey(r)]||ANAG_KEY[norm(r[col('addr')])]||null}
+function seedFixed(){let n=0;for(const r of S.rows){const k=locKey(r),c=S.coords[k];if(c&&!c.tmp&&c.prec!=='fissa')continue;const a=anagFor(r);if(a&&(!c||c.lat!==a.lat||c.lon!==a.lon||c.v!==a.v)){S.coords[k]={lat:a.lat,lon:a.lon,prec:'fissa',v:a.v};n++}}return n}
 const comLayer=L.geoJSON(COMUNI,{interactive:true,style:()=>comStyle()}).addTo(map);
 comLayer.eachLayer(l=>l.bindTooltip(esc(l.feature.properties.name),{sticky:true,direction:'top',opacity:.9}));
 function comStyle(){return base==='offline'?{color:'#7d8f9e',weight:.8,opacity:1,fill:true,fillColor:'#eef2e6',fillOpacity:1}:{color:'#0a2540',weight:.6,opacity:.25,fill:false}}
@@ -1453,7 +1468,7 @@ function drawMap(gs){
  for(const it of items){
   const g=it.g,near=items.filter(o=>o.p.distanceTo(it.p)<36).map(o=>o.g.key),n=near.length;
   const m=L.marker(it.ll,{icon:pinIcon(g.st,g.rows.length,isSel(g.key)),draggable:moving===g.key,zIndexOffset:(4-RANK[g.st])*100+(isSel(g.key)?1000:0)+(moving===g.key?5000:0)});
-  m.bindTooltip(`${esc(g.r0[col('loc')]||'')} · ${g.rows.length} ODL · ${esc(dueText(g.min))}${n>1?` · +${n-1} località vicine`:''}`,{direction:'top',offset:[0,-36]});
+  m.bindTooltip(`${esc(g.r0[col('cli')]||g.r0[col('loc')]||'')} · ${esc(g.r0[col('loc')]||'')} · ${g.rows.length} ODL · ${esc(dueText(g.min))}${n>1?` · +${n-1} località vicine`:''}`,{direction:'top',offset:[0,-36]});
   m.on('click',()=>{if(moving===g.key)return;if(moving)endMove(false);openLocs(n>1?near:[g.key])});
   m.on('contextmenu',e=>{L.DomEvent.preventDefault(e.originalEvent);showCtx(g.key,e.containerPoint)});
   m.on('dragend',e=>{const p=e.target.getLatLng();setCoord(g.key,p.lat,p.lng,'manuale');endMove(false)});
@@ -1507,8 +1522,8 @@ function fillSelect(id,c,label,cur){
 }
 function precTag(c){
  if(!c)return`<span class="prec weak">Ricerca coordinate in corso…</span>`;
- const t={indirizzo:'Posizione da indirizzo',comune:'Posizione approssimata al comune',provincia:'Posizione approssimata alla provincia',regione:'Posizione non trovata',manuale:'Posizione impostata a mano',cercato:'Posizione da indirizzo esatto'}[c.prec]||'';
- return`<span class="prec${/provincia|regione|comune/.test(c.prec)?' weak':''}">${t}</span>`;
+ const t={indirizzo:'Posizione da indirizzo',comune:'Posizione approssimata al comune',provincia:'Posizione approssimata alla provincia',regione:'Posizione non trovata',manuale:'Posizione impostata a mano',cercato:'Posizione da indirizzo esatto',fissa:{civico:'📌 Posizione fissa · numero civico',via:'📌 Posizione fissa · sulla via',localita:'📌 Posizione fissa · località, da verificare',comune:'📌 Posizione fissa · solo comune, da verificare'}[c.v]||'📌 Posizione fissa'}[c.prec]||'';
+ return`<span class="prec${/provincia|regione|comune/.test(c.prec)||(c.prec==='fissa'&&/comune|localita/.test(c.v||''))?' weak':''}">${t}</span>`;
 }
 function renderSide(gs){
  const side=$('side');
@@ -1516,7 +1531,7 @@ function renderSide(gs){
  const sg=sel?sel.map(k=>gs.find(x=>x.key===k)).filter(Boolean):[];
  if(sel&&!sg.length)sel=null;
  if(!sg.length){
-  side.innerHTML=gs.length?`<p class="note" style="margin:4px 4px 8px">${gs.length} località · ${gs.reduce((a,x)=>a+x.rows.length,0)} ODL, ordinate per urgenza</p>`+gs.map(x=>{const r=x.r0;return`<div class="loc" tabindex="0" data-k="${esc(x.key)}"><div class="dot" style="background:${COLOR[x.st]}">${x.rows.length}</div><div><h3>${esc(r[col('loc')]||'—')}</h3><p>${esc(r[col('addr')]||'')}</p><p style="color:${COLOR[x.st]};font-weight:600">Prossima: ${esc(dueText(x.min))}</p></div></div>`}).join(''):'<div class="empty">Nessun ODL corrisponde ai filtri.</div>';
+  side.innerHTML=gs.length?`<p class="note" style="margin:4px 4px 8px">${gs.length} località · ${gs.reduce((a,x)=>a+x.rows.length,0)} ODL, ordinate per urgenza</p>`+gs.map(x=>{const r=x.r0;return`<div class="loc" tabindex="0" data-k="${esc(x.key)}"><div class="dot" style="background:${COLOR[x.st]}">${x.rows.length}</div><div><h3>${esc(r[col('cli')]||r[col('loc')]||'—')}${col('imm')&&r[col('imm')]?` <small class="imm">${esc(r[col('imm')])}</small>`:''}</h3><p>${esc(r[col('addr')]||'')}</p><p style="color:${COLOR[x.st]};font-weight:600">Prossima: ${esc(dueText(x.min))}</p></div></div>`}).join(''):'<div class="empty">Nessun ODL corrisponde ai filtri.</div>';
   return;
  }
  side.innerHTML=`<button type="button" class="btn-light btn-sm back" id="bBack">← Tutte le località</button>`+(sg.length>1?`<p class="grp">${sg.length} località vicine · ${sg.reduce((a,x)=>a+x.rows.length,0)} ODL</p>`:'')+sg.map(blockHtml).join('');
@@ -1524,8 +1539,8 @@ function renderSide(gs){
 function blockHtml(g){
  const r=g.r0,c=S.coords[g.key],k=g.key,cA=col('act'),cS=col('serv'),cF=col('forn'),cO=col('odl'),cC=col('cli'),cD=col('due'),res=sRes[k];
  return`<section class="blk" data-k="${esc(k)}">
- <div class="dh"><h2>${esc(r[col('loc')]||'—')}</h2><p>${esc(r[col('addr')]||'')}</p>${precTag(c)}</div>
- <div class="acts"><button type="button" class="btn-sea btn-sm" data-act="add">+ ODL qui</button><button type="button" class="btn-light btn-sm" data-act="move">${moving===k?'Spostamento in corso…':'📍 Modifica posizione pin'}</button></div>
+ <div class="dh"><h2>${esc(r[col('cli')]||r[col('loc')]||'—')}${col('imm')&&r[col('imm')]?` <small class="imm">${esc(r[col('imm')])}</small>`:''}</h2><p>${esc(r[col('addr')]||'')}</p>${precTag(c)}</div>
+ <div class="acts"><button type="button" class="btn-sea btn-sm" data-act="add">+ ODL qui</button><button type="button" class="btn-light btn-sm" data-act="move">${moving===k?'Spostamento in corso…':'📍 Modifica posizione pin'}</button>${c&&c.prec!=='fissa'&&anagFor(r)?'<button type="button" class="btn-light btn-sm" data-act="fixed">📌 Torna alla posizione fissa</button>':''}</div>
  <form class="pos fFind"><label>Indirizzo esatto o coordinate</label>
   <div class="posrow"><input class="sAddr" value="${esc(sQ[k]||'')}" placeholder="es. Via Roma 12, Ploaghe  ·  40.6705, 8.7489" autocomplete="off"><button type="submit" class="btn-sea btn-sm">${sBusy[k]?'Cerco…':'Cerca'}</button></div>
   ${res?(res.length?`<div class="res">${res.map((x,i)=>`<button type="button" data-res="${i}">${esc(x.name)}</button>`).join('')}</div>`:'<p class="note">Nessun risultato. Prova a scrivere meno parole, oppure usa "Modifica posizione pin".</p>'):''}
@@ -1574,7 +1589,7 @@ function applyImport(replace){
  else{for(const c of p.cols)if(!S.cols.includes(c))S.cols.push(c);S.rows=S.rows.concat(p.rows)}
  for(const r of S.rows)for(const c of S.cols)if(!(c in r))r[c]='';
  Object.assign(S.coords,p.coords);
- pendingImport=null;save();refreshFilters();render();enqueueMissing();
+ pendingImport=null;seedFixed();save();refreshFilters();render();enqueueMissing();
  toast(`${p.rows.length} ODL importati`);
 }
 
@@ -1592,7 +1607,7 @@ function exportXlsx(){
  const keys=[...new Set(S.rows.map(locKey))].filter(k=>S.coords[k]&&!S.coords[k].tmp);
  if(keys.length){
   const byKey={};for(const r of S.rows)byKey[locKey(r)]=r;
-  const cs=XLSX.utils.json_to_sheet(keys.map(k=>({Chiave:k,Indirizzo:byKey[k][col('addr')],'Località':byKey[k][col('loc')],Lat:+S.coords[k].lat.toFixed(6),Lon:+S.coords[k].lon.toFixed(6),Precisione:S.coords[k].prec})));
+  const cs=XLSX.utils.json_to_sheet(keys.map(k=>({Chiave:k,Immobile:col('imm')?byKey[k][col('imm')]:'',Cliente:byKey[k][col('cli')]||'',Indirizzo:byKey[k][col('addr')],'Località':byKey[k][col('loc')],Lat:+S.coords[k].lat.toFixed(6),Lon:+S.coords[k].lon.toFixed(6),Precisione:S.coords[k].prec})));
   XLSX.utils.book_append_sheet(wb,cs,'_COORDINATE');
   wb.Workbook={Sheets:[{Hidden:0},{Hidden:1}]};
  }
@@ -1604,12 +1619,19 @@ function openRow(id,prefill){
  editId=id;const r=id?S.rows.find(x=>x._id===id):Object.assign({},prefill||{});
  $('dRowT').textContent=id?'Modifica ODL':'Nuovo ODL';
  const req=[col('addr'),col('loc'),col('due')];
- $('rowFields').innerHTML=S.cols.map((c,i)=>{
-  const v=r[c]??'',dl=`dl${i}`,opts=[...new Set(S.rows.map(x=>x[c]).filter(x=>x!==''&&x!=null))].slice(0,300);
-  const wide=c===col('addr')||c===col('act')?' wide':'';
-  if(isDateCol(c))return`<label class="${wide}">${esc(c)}${req.includes(c)?' *':''}<input type="date" name="f${i}" value="${esc(iso(parseDate(v)))}"${req.includes(c)?' required':''}></label>`;
-  return`<label class="${wide}">${esc(c)}${req.includes(c)?' *':''}<input name="f${i}" list="${dl}" value="${esc(v)}"${req.includes(c)?' required':''}><datalist id="${dl}">${opts.map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>`;
- }).join('');
+ const main=['cli','odl','imm','forn','loc','addr','prov','reg','act','serv','due'].map(col).filter(Boolean);
+ const field=(c)=>{const i=S.cols.indexOf(c),v=r[c]??'',dl=`dl${i}`,rq=req.includes(c),wide=c===col('addr')||c===col('act')?' wide':'';
+  if(isDateCol(c))return`<label class="${wide}">${esc(c)}${rq?' *':''}<input type="date" name="f${i}" value="${esc(iso(parseDate(v)))}"${rq?' required':''}></label>`;
+  const opts=[...new Set(S.rows.map(x=>x[c]).filter(x=>x!==''&&x!=null))].slice(0,400);
+  return`<label class="${wide}">${esc(c)}${rq?' *':''}<input name="f${i}" data-col="${esc(c)}" list="${dl}" value="${esc(v)}"${rq?' required':''}><datalist id="${dl}">${opts.map(o=>`<option value="${esc(o)}">`).join('')}</datalist></label>`};
+ const others=S.cols.filter(c=>!main.includes(c));
+ $('rowFields').innerHTML=main.map(field).join('')+(others.length?`<details class="wide more"><summary>Altri campi (${others.length})</summary><div class="grid">${others.map(field).join('')}</div></details>`:'');
+ const ci=col('imm');
+ if(ci){const inp=$('rowFields').querySelector(`[data-col="${CSS.escape(ci)}"]`);if(inp)inp.addEventListener('change',()=>{
+  const code=norm(inp.value);if(!code)return;const src=S.rows.find(x=>norm(x[ci])===code);const a=ANAG_IMM[code];
+  const fill={cli:src?src[col('cli')]:a&&a.cli,loc:src?src[col('loc')]:a&&a.loc,addr:src?src[col('addr')]:a&&a.addr,prov:src?src[col('prov')]:a&&a.prov,reg:src?src[col('reg')]:'SARDEGNA'};
+  for(const k in fill){const c=col(k);if(!c||fill[k]==null)continue;const f=$('rowFields').querySelector(`[data-col="${CSS.escape(c)}"]`);if(f&&!f.value)f.value=fill[k]}
+ })}
  $('dRow').showModal();
 }
 function saveRow(){
@@ -1619,7 +1641,7 @@ function saveRow(){
  if(!editId)S.rows.push(r);
  const k=locKey(r);
  if(oldKey&&oldKey!==k&&!S.coords[k]&&S.coords[oldKey]&&S.coords[oldKey].prec==='manuale'){/* indirizzo cambiato: rigeocodifica */}
- sel=[k];save();refreshFilters();render();enqueueMissing();
+ sel=[k];seedFixed();save();refreshFilters();render();enqueueMissing();
  toast(editId?'ODL aggiornato':'ODL aggiunto');editId=null;
 }
 function refreshFilters(){fillSelect('fServ',col('serv'),'Servizio',F.serv);fillSelect('fCli',col('cli'),'Cliente',F.cli)}
@@ -1655,8 +1677,9 @@ $('side').onclick=e=>{
  const l=e.target.closest('.loc');if(l){openLoc(l.dataset.k);return}
  if(e.target.id==='bBack'){sel=null;render();return}
  const blk=e.target.closest('.blk'),bk=blk&&blk.dataset.k,act=e.target.dataset.act;
- if(act==='add'){const g=S.rows.find(r=>locKey(r)===bk);const p={};for(const k of ['cli','loc','addr','prov','reg']){const c=col(k);if(c&&g)p[c]=g[c]}openRow(null,p);return}
+ if(act==='add'){const g=S.rows.find(r=>locKey(r)===bk);const p={};for(const k of ['cli','imm','loc','addr','prov','reg']){const c=col(k);if(c&&g)p[c]=g[c]}openRow(null,p);return}
  if(act==='move'){if(moving!==bk)startMove(bk);return}
+ if(act==='fixed'){delete S.coords[bk];seedFixed();save();render();toast('Pin rimesso nella posizione fissa');return}
  const ri=e.target.dataset.res;if(ri!=null&&sRes[bk]){const x=sRes[bk][+ri];delete sRes[bk];setCoord(bk,x.lat,x.lon,'cercato');map.setView([x.lat,x.lon],Math.max(map.getZoom(),16));toast('Pin spostato. Se serve, rifinisci con "Modifica posizione pin".');return}
  const ed=e.target.dataset.edit;if(ed){openRow(ed);return}
  const del=e.target.dataset.del;if(del){if(e.target.dataset.c){S.rows=S.rows.filter(r=>r._id!==del);save();refreshFilters();render();toast('ODL eliminato')}else{e.target.dataset.c='1';e.target.textContent='Confermi?'}}
@@ -1673,7 +1696,7 @@ $('side').onkeydown=e=>{if(e.key==='Enter'){const l=e.target.closest('.loc');if(
 ['dragover','dragenter'].forEach(t=>document.addEventListener(t,e=>{e.preventDefault()}));
 document.addEventListener('drop',e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f)readFile(f)});
 
-load();if(embedMsg)setTimeout(()=>toast(embedMsg),300);$('sRed').value=S.set.red;$('sOra').value=S.set.ora;refreshFilters();render();enqueueMissing();
+load();seedFixed();if(embedMsg)setTimeout(()=>toast(embedMsg),300);$('sRed').value=S.set.red;$('sOra').value=S.set.ora;refreshFilters();render();enqueueMissing();
 setInterval(render,3600000);
 }
 </script>
